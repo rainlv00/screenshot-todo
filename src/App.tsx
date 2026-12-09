@@ -681,7 +681,7 @@ export default function App() {
               }}
               role="switch"
               aria-checked={moveOpen}
-              title="分区：把桌面文件收进来，关闭时原样放回"
+              title="分区：把桌面文件收进来；关闭只收起窗口，文件留在分区里"
             >
               <span className="rec-track">
                 <span className="rec-knob" />
@@ -706,27 +706,44 @@ export default function App() {
           </div>
 
           {moveOpen && (
-            <button
-              className="bare"
-              onClick={async () => {
-                const r = (await window.api.moveDesk.archive()) as {
-                  moved: { name: string; category: string }[]
-                  failed: string[]
-                  scanned: number
-                }
-                if (r.moved.length) {
-                  const parts = r.moved.slice(0, 2).map((a) => `${a.name} → ${a.category}`)
-                  setFlash(`已收进分区：${parts.join('，')}${r.moved.length > 2 ? ` 等 ${r.moved.length} 个` : ''}`)
-                } else if (r.failed.length) {
-                  setFlash(`${r.failed.length} 个搬不动，可能正被 Excel/WPS 打开`)
-                } else {
-                  setFlash('桌面上没有可收的文件')
-                }
-              }}
-              title="把桌面上的文件全部收进分区"
-            >
-              ⤓ 归档
-            </button>
+            <>
+              <button
+                className="bare"
+                onClick={async () => {
+                  const r = (await window.api.moveDesk.archive()) as {
+                    moved: { name: string; category: string }[]
+                    failed: string[]
+                    scanned: number
+                  }
+                  if (r.moved.length) {
+                    const parts = r.moved.slice(0, 2).map((a) => `${a.name} → ${a.category}`)
+                    setFlash(`已收进分区：${parts.join('，')}${r.moved.length > 2 ? ` 等 ${r.moved.length} 个` : ''}`)
+                  } else if (r.failed.length) {
+                    setFlash(`${r.failed.length} 个搬不动，可能正被 Excel/WPS 打开`)
+                  } else {
+                    setFlash('桌面上没有可收的文件')
+                  }
+                }}
+                title="把桌面上的文件全部收进分区"
+              >
+                ⤓ 归档
+              </button>
+
+              <button
+                className="bare"
+                onClick={async () => {
+                  const r = await window.api.moveDesk.restoreAll()
+                  if (r.cancelled) return
+                  setMoveOpen(false)
+                  setFlash(
+                    `已放回 ${r.restored} 个文件${r.failed ? `，${r.failed} 个搬不动` : ''}`
+                  )
+                }}
+                title="把分区里的文件全部放回桌面（需确认）"
+              >
+                ↩ 全部放回
+              </button>
+            </>
           )}
 
           <button className="btn paste-btn" onClick={pasteNow}>

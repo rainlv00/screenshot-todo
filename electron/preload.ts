@@ -99,7 +99,10 @@ const api = {
   // ---- 分区2：搬运模式 ----
   moveDesk: {
     open: (): Promise<void> => ipcRenderer.invoke('movedesk:open'),
-    close: (): Promise<void> => ipcRenderer.invoke('movedesk:close'),
+    close: (): Promise<boolean> => ipcRenderer.invoke('movedesk:close'),
+    /** 显式把分区里的文件全部放回桌面（带确认） */
+    restoreAll: (): Promise<{ cancelled: boolean; restored: number; failed: number }> =>
+      ipcRenderer.invoke('movedesk:restoreAll'),
     files: (): Promise<any[]> => ipcRenderer.invoke('movedesk:files'),
     pending: (): Promise<number> => ipcRenderer.invoke('movedesk:pending'),
     archive: (): Promise<{ moved: { name: string; category: string }[]; failed: string[]; scanned: number }> =>

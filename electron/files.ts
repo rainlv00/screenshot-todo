@@ -762,9 +762,38 @@ export function archiveDesktop(): ArchiveResult {
 }
 
 /**
+/* ---------------- 归档文件状态自愈 ---------------- */
+
+/** 连续读不到多久才判定「文件真的不在了」。
+ *  息屏/亮屏、机械盘唤醒、换盘符时收纳目录可能短暂不可达，
+ *  以前一次检测失败就把记录永久标死，磁盘恢复后也不会回来。 */
+const MISSING_GRACE_MS = 30_000
+const firstMissingAt = new Map<string, number>()
+
+/** 路径失效时按文件名在收纳根目录里重定位（换机器 / 盘符变化能救回来） */
+function relocateInStorage(f: FileItem): string | null {
+  const name = path.basename(f.path)
+  if (!name) return null
+  try {
+    const root = storageRoot()
+    for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue
+      const cand = path.join(root, ent.name, name)
+      if (fs.existsSync(cand)) return cand
+    }
+    // 早期数据可能直接落在根目录，没有分区子目录
+    const direct = path.join(root, name)
+    if (fs.existsSync(direct)) return direct
+  } catch {
+    /* 收纳根目录暂时不可达，交给调用方走宽限期 */
+  }
+  return null
+}
+
+/**
  * 分区当前真正收着的文件。
- * 文件如果在外面被删/被移走，记录会一直停在 inbox 变成"幽灵条目"，
- * 界面上还显示着但点它毫无反应。这里顺手自愈：不存在就标成 restored + missing。
+ * 自愈规则：路径失效 → 先重定位 → 仍找不到再进入宽限期 →
+ * 持续 30 秒读不到才写库标 restored + missing，避免瞬时故障造成不可逆清空。
  */
 export function listArchived(): FileItem[] {
   const db = getDb()
@@ -776,16 +805,42 @@ export function listArchived(): FileItem[] {
     } catch {
       exists = false
     }
+
+    // 路径失效时先尝试重定位，别急着判死
+    if (!exists) {
+      const found = relocateInStorage(f)
+      if (found) {
+        db.prepare('UPDATE files SET path = ?, missing = 0 WHERE id = ?').run(found, f.id)
+        f.path = found
+        exists = true
+      }
+    }
+
     if (exists) {
+      firstMissingAt.delete(f.id)
       try {
         f.isDir = fs.statSync(f.path).isDirectory()
       } catch {
         /* 拿不到就当文件 */
       }
       alive.push(f)
-    } else {
-      db.prepare("UPDATE files SET state = 'restored', missing = 1 WHERE id = ?").run(f.id)
+      continue
     }
+
+    // 宽限期内保持显示、不改库；只有持续读不到才判定为已还原
+    const first = firstMissingAt.get(f.id)
+    const nowMs = Date.now()
+    if (first === undefined) {
+      firstMissingAt.set(f.id, nowMs)
+      alive.push(f)
+      continue
+    }
+    if (nowMs - first < MISSING_GRACE_MS) {
+      alive.push(f)
+      continue
+    }
+    db.prepare("UPDATE files SET state = 'restored', missing = 1 WHERE id = ?").run(f.id)
+    firstMissingAt.delete(f.id)
   }
   return alive
 }

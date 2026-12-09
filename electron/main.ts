@@ -1362,10 +1362,30 @@ function registerIpc(): void {
   /* ---- 分区2：搬运模式 ---- */
   ipcMain.handle('movedesk:open', () => createMoveWindow())
   ipcMain.handle('movedesk:close', () => {
-    // 关掉分区2 就等于「全部放回」：静默还原，文件不在桌面留着
+    // 关闭分区只收起窗口，**不动文件**。
+    // 以前这里顺手做了全量还原，息屏唤醒时误按一次 Esc 就把全部文件放回桌面，
+    // 看起来像「分区自行解散」。现在「全部放回」是独立且需确认的动作。
+    moveWin?.close()
+    return true
+  })
+  /** 显式「全部放回」：必须确认，默认选中「取消」，防误触回车 */
+  ipcMain.handle('movedesk:restoreAll', async (e) => {
+    const total = listFiles(null).length
+    if (total === 0) return { cancelled: true, restored: 0, failed: 0 }
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const r = await dialog.showMessageBox(win ?? undefined!, {
+      type: 'warning',
+      buttons: ['全部放回', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      title: '全部放回桌面',
+      message: `把分区里的 ${total} 个文件全部放回桌面？`,
+      detail: '文件会按收纳前的原位置放回，分区窗口一起关闭。按 Esc 或选「取消」不会动任何文件。'
+    })
+    if (r.response !== 0) return { cancelled: true, restored: 0, failed: 0 }
     const res = restoreAll()
     moveWin?.close()
-    return res
+    return { ...res, cancelled: false }
   })
   ipcMain.handle('movedesk:files', () => listArchived())
   ipcMain.handle('movedesk:deleteCategory', async (e, id: string) => {
